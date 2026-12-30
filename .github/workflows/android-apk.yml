@@ -3,13 +3,17 @@ name: Android APK
 # Builds a debug APK of the Lookup Lab demo with Capacitor.
 # GitHub-hosted runners include the Android SDK and can download Gradle/AGP,
 # so no secrets or environment variables are required.
+#
+# On pushes (and manual runs) the built APK is also attached to the
+# "v1.0.0-android" GitHub Release so it can be downloaded directly:
+#   https://github.com/bantaibachipamaar1212/spygiri/releases/tag/v1.0.0-android
 on:
   push:
   pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-${{ github.workflow }}-${{ github.ref }}
@@ -54,6 +58,13 @@ jobs:
           chmod +x ./gradlew
           ./gradlew assembleDebug --no-daemon --stacktrace
 
+      - name: Inspect APK
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          ls -lh "$APK"
+          sha256sum "$APK"
+          unzip -l "$APK" | grep -E "assets/public/index.html|AndroidManifest.xml|classes.dex" | head -5
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -62,5 +73,18 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Show APK info
-        run: ls -lh android/app/build/outputs/apk/debug/
+      - name: Publish APK to GitHub Release
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          TAG=v1.0.0-android
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --title "Lookup Lab — Android demo APK (v1.0.0)" \
+              --target "$GITHUB_SHA" \
+              --notes "Debug-signed demo APK built with Capacitor from the Lookup Lab synthetic demo app. No real lookups are performed — every result is synthetic and labelled DEMO."
+          fi
+          gh release upload "$TAG" "$APK" --clobber --name lookup-lab-demo-debug.apk
+          echo "APK attached to release $TAG: https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/lookup-lab-demo-debug.apk"
