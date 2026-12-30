@@ -78,7 +78,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
           TAG="v1.0.0-android"
           ASSET_NAME="lookup-lab-demo-debug.apk"
@@ -96,18 +96,25 @@ jobs:
 
           RELEASE_ID="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '.id')"
           echo "Release id: $RELEASE_ID"
+          UPLOAD_URL="https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?name=${ASSET_NAME}"
+          echo "Upload URL: $UPLOAD_URL"
 
           uploaded=0
           for attempt in 1 2 3 4 5; do
-            if gh api -X POST "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?name=${ASSET_NAME}" \
-                 -H "Content-Type: application/vnd.android.package-archive" \
-                 --input "$APK" > /tmp/upload-response.json 2>/tmp/upload-error.txt; then
-              echo "APK uploaded to release $TAG on attempt $attempt"
+            HTTP_CODE="$(curl -sS -o /tmp/asset-response.json -w "%{http_code}" \
+              -X POST "$UPLOAD_URL" \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/vnd.android.package-archive" \
+              --data-binary @"$APK")" || HTTP_CODE="000"
+            echo "Upload attempt $attempt -> HTTP $HTTP_CODE"
+            head -c 600 /tmp/asset-response.json || true
+            echo ""
+            if [ "$HTTP_CODE" -ge 200 ] && [ "$HTTP_CODE" -lt 300 ]; then
               uploaded=1
               break
             fi
-            echo "Upload attempt $attempt failed:"
-            cat /tmp/upload-error.txt || true
+            echo "::error title=APK upload attempt $attempt failed::HTTP $HTTP_CODE $(tr -d '\n' < /tmp/asset-response.json | head -c 400)"
             sleep 5
           done
 
@@ -118,6 +125,7 @@ jobs:
 
           DOWNLOAD_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${ASSET_NAME}"
           echo "APK download URL: $DOWNLOAD_URL"
+          echo "::notice title=Android APK ready::$DOWNLOAD_URL"
           echo "## Android APK ready" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "$DOWNLOAD_URL" >> "$GITHUB_STEP_SUMMARY"
