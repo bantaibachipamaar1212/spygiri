@@ -308,10 +308,14 @@ The same interface ships as an **installable Android demo app** built with [Capa
 
 ### Download a prebuilt APK
 
-- **GitHub Releases** (attached to the `v1.0.0-android` release): `lookup-lab-demo-debug.apk`
+- **Direct download (GitHub Release `v1.0.0-android`)**:
+  <https://github.com/bantaibachipamaar1212/spygiri/releases/download/v1.0.0-android/lookup-lab-demo-debug.apk>
+  (~7.9 MB, debug-signed `lookup-lab-demo-debug.apk`)
 - **GitHub Actions artifacts**: every run of the **Android APK** workflow uploads `lookup-lab-demo-debug-apk` (30-day retention).
 
-The APK is a **debug-signed demo build** — install it on a phone with “Install unknown apps” enabled for your browser or file manager. It is not intended for Play Store distribution.
+The APK is a **debug-signed demo build** — install it on a phone with “Install unknown apps” enabled for your browser or file manager. It is not intended for Play Store distribution. The app makes **no network requests** and every result is labelled **DEMO** / **Not verified — demo** / **“Synthetic data — not a real verification”**.
+
+> Tip: the workflow attaches a fresh APK to the `v1.0.0-android` release on every push, so the link above always points at the latest build.
 
 ### Build it locally
 
@@ -338,7 +342,9 @@ On macOS/Linux you can run all of the above with `npm run apk:debug`.
 5. `npm run build:mobile`
 6. `npm run cap:sync`
 7. `./gradlew assembleDebug` inside `android/`
-8. `actions/upload-artifact@v4` uploads `app-debug.apk`
+8. `Inspect APK` lists the APK, its SHA-256, and key contents (`AndroidManifest.xml`, `classes.dex`, `assets/public/index.html`)
+9. `actions/upload-artifact@v4` uploads `app-debug.apk`
+10. On pushes, the APK is uploaded to the `v1.0.0-android` GitHub Release (via `curl` against the release-assets API)
 
 No secrets, signing keys, or environment variables are needed.
 
