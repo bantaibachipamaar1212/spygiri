@@ -2,23 +2,30 @@
   "name": "lookup-lab",
   "version": "1.0.0",
   "private": true,
-  "description": "Lookup Lab — a UI/UX demo for phone number and UPI ID lookups powered entirely by synthetic data.",
+  "description": "Lookup Lab \u2014 a UI/UX demo for phone number and UPI ID lookups powered entirely by synthetic data.",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "build:mobile": "MOBILE_BUILD=1 next build",
     "start": "next start",
     "lint": "next lint",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "cap:add:android": "cap add android",
+    "cap:sync": "cap sync android",
+    "apk:debug": "npm run build:mobile && cap sync android && cd android && ./gradlew assembleDebug"
   },
   "dependencies": {
+    "@capacitor/core": "7.6.11",
     "lucide-react": "^1.97.0",
     "next": "14.2.35",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@capacitor/android": "7.6.11",
+    "@capacitor/cli": "7.6.11",
     "@types/node": "^20.19.43",
     "@types/react": "^18.3.33",
     "@types/react-dom": "^18.3.7",

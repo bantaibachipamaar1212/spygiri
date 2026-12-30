@@ -33,7 +33,8 @@ _Screenshot placeholder — replace `docs/screenshot-placeholder.svg` with a cap
 | Framework | Next.js 14.2.x (App Router) |
 | Language | TypeScript (strict) |
 | UI | React 18, Tailwind CSS 3.4.x, lucide-react |
-| API | Next.js Route Handler (`app/api/lookup/route.ts`) |
+| API | Next.js Route Handler (`app/api/lookup/route.web.ts`) |
+| Mobile shell | Capacitor 7 (Android WebView, static export) |
 | Tests | Vitest |
 | Linting | ESLint 8 with `eslint-config-next` |
 | CI | GitHub Actions on `ubuntu-latest`, Node.js 20 |
@@ -48,7 +49,7 @@ app/
   layout.tsx            # Metadata, viewport, root layout, background theme
   page.tsx              # Header, hero, lookup app, footer disclaimer
   globals.css           # Tailwind layers, gradient utilities, reduced-motion rules
-  api/lookup/route.ts   # POST-only synthetic lookup endpoint
+  api/lookup/route.web.ts # POST-only synthetic lookup endpoint (web builds only)
 components/
   lookup-app.tsx        # Client-side tabs, form, states, fetch + abort logic
   result-card.tsx       # Demo result card, summary, fields, raw JSON, copy, reset
@@ -59,15 +60,22 @@ lib/
   format.ts             # Key humanization for readable labels
   mock-provider.ts      # Built-in synthetic data provider (no network I/O)
   rate-limit.ts         # Best-effort in-memory per-IP rate limiter
+  demo-client.ts        # Local synthetic lookup for the Android/iOS shell
 tests/
   validation.test.ts    # Validation + masking unit tests
   format.test.ts        # Key humanization unit tests
   result-card.test.tsx  # Server-rendered UI checks (all fields, demo labels, safe escaping)
+  mobile-demo.test.ts   # Mobile-shell local lookup parity with /api/lookup
 vitest.config.ts        # Vitest config (mirrors the "@/*" path alias)
 docs/
   screenshot-placeholder.svg
-.github/workflows/ci.yml # Lint → test → build on push and pull_request
-.env.example            # DEMO_MODE=true (optional marker only)
+assets/                   # Source art for the app icon + splash screens
+android/                  # Capacitor Android project (wrapper around the static build)
+capacitor.config.json     # Capacitor config (appId, appName, webDir: out)
+next.config.mjs           # Web config; MOBILE_BUILD=1 switches to a static export
+.github/workflows/ci.yml  # Lint → test → build on push and pull_request
+.github/workflows/android-apk.yml # Builds the debug APK and uploads it as an artifact
+.env.example              # DEMO_MODE=true (optional marker only)
 ```
 
 ## Local setup
@@ -94,7 +102,10 @@ The demo does not need any environment variables. `.env.example` contains only `
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Start the Next.js dev server |
-| `npm run build` | Create a production build |
+| `npm run build` | Create a production build (web app, includes `/api/lookup`) |
+| `npm run build:mobile` | Create a static export (`out/`) for the Android/iOS shell |
+| `npm run cap:sync` | Copy the static export into the Capacitor Android project |
+| `npm run apk:debug` | Build the static export, sync Capacitor, and run `gradlew assembleDebug` |
 | `npm run start` | Serve the production build locally |
 | `npm run lint` | Run ESLint via `next lint` |
 | `npm test` | Run Vitest once (`vitest run`) |
@@ -271,6 +282,7 @@ Vitest unit tests cover:
 - Empty input, non-string input, unknown tools, and excessive length (> 100 characters).
 - Masking behaviour (the full identifier is never echoed back).
 - `humanizeKey` label conversion used by the JSON renderer.
+- Mobile-shell parity: the Android build runs the same `validateLookupInput` + `getMockLookupResponse` code as the API route (`lib/demo-client.ts`), so results stay synthetic and masked.
 - Server-rendered result card and JSON renderer: every response field is shown (including nested objects, arrays, booleans, numbers, and `null`), the demo labels and "Synthetic data — not a real verification" notice are present, no `[object Object]` appears, and HTML-like strings are escaped rather than injected.
 
 ## GitHub Actions CI
@@ -285,6 +297,56 @@ Vitest unit tests cover:
 6. `npm run build`
 
 The workflow requires **no deployment tokens, secrets, or environment variables**, and it cancels superseded runs for the same ref.
+
+## Android app (APK)
+
+The same interface ships as an **installable Android demo app** built with [Capacitor](https://capacitorjs.com) 7. It is a thin native shell around a static export of this Next.js app:
+
+- `npm run build:mobile` sets `MOBILE_BUILD=1`, which makes `next.config.mjs` emit a fully static bundle (`out/`) and exclude the server route (`app/api/lookup/route.web.ts`). A WebView has no Node.js server, so `/api/lookup` is intentionally not part of the mobile bundle.
+- Inside the shell, the client detects `Capacitor.isNativePlatform()` and runs the **exact same validation and built-in mock provider locally** (`lib/demo-client.ts`). Nothing changes about the data: it is still synthetic, still masked (`00******00`, `de***@mock`), still delayed 400–700 ms, still labelled **DEMO RESULT**, **Not verified — demo**, and **“Synthetic data — not a real verification”**.
+- The APK makes **no network requests** and contains no third-party lookup code.
+
+### Download a prebuilt APK
+
+- **Direct download (GitHub Release `v1.0.0-android`)**:
+  <https://github.com/bantaibachipamaar1212/spygiri/releases/download/v1.0.0-android/lookup-lab-demo-debug.apk>
+  (~7.9 MB, debug-signed `lookup-lab-demo-debug.apk`)
+- **GitHub Actions artifacts**: every run of the **Android APK** workflow uploads `lookup-lab-demo-debug-apk` (30-day retention).
+
+The APK is a **debug-signed demo build** — install it on a phone with “Install unknown apps” enabled for your browser or file manager. It is not intended for Play Store distribution. The app makes **no network requests** and every result is labelled **DEMO** / **Not verified — demo** / **“Synthetic data — not a real verification”**.
+
+> Tip: the workflow attaches a fresh APK to the `v1.0.0-android` release on every push, so the link above always points at the latest build.
+
+### Build it locally
+
+Requirements: Node.js 20+, JDK 21, and the Android SDK (easiest via Android Studio).
+
+```bash
+npm ci
+npm run build:mobile      # static export -> out/
+npm run cap:sync          # copy web assets into android/
+cd android
+./gradlew assembleDebug   # -> android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+On macOS/Linux you can run all of the above with `npm run apk:debug`.
+
+### Android CI workflow
+
+`.github/workflows/android-apk.yml` runs on push, pull_request, and manual dispatch on `ubuntu-latest` (which ships the Android SDK):
+
+1. `actions/checkout@v4`
+2. `actions/setup-node@v4` (Node 20, npm cache)
+3. `actions/setup-java@v4` (Temurin JDK 21)
+4. `npm ci`
+5. `npm run build:mobile`
+6. `npm run cap:sync`
+7. `./gradlew assembleDebug` inside `android/`
+8. `Inspect APK` lists the APK, its SHA-256, and key contents (`AndroidManifest.xml`, `classes.dex`, `assets/public/index.html`)
+9. `actions/upload-artifact@v4` uploads `app-debug.apk`
+10. On pushes, the APK is uploaded to the `v1.0.0-android` GitHub Release (via `curl` against the release-assets API)
+
+No secrets, signing keys, or environment variables are needed.
 
 ## Deployment (Vercel)
 

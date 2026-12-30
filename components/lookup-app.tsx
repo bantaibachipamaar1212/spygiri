@@ -20,6 +20,8 @@ import {
   Wallet,
 } from "lucide-react";
 
+import { isNativeShell, waitDemoDelay } from "@/lib/demo-client";
+import { runLocalDemoLookup } from "@/lib/mock-provider";
 import type {
   LookupApiErrorResponse,
   LookupSuccessResponse,
@@ -140,23 +142,37 @@ export default function LookupApp() {
     setAnnouncement("Searching demo data…");
 
     try {
-      const response = await fetch("/api/lookup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tool: targetTool, q: rawQuery }),
-        signal: controller.signal,
-        cache: "no-store",
-      });
-
-      // Parse the body as text first so non-JSON responses are handled cleanly.
       let payload: unknown = null;
       let nonJsonBody = false;
+      let responseOk = true;
+      let httpStatus: number | null = null;
 
-      try {
-        const text = await response.text();
-        payload = text.length > 0 ? (JSON.parse(text) as unknown) : null;
-      } catch {
-        nonJsonBody = true;
+      if (isNativeShell()) {
+        // Inside the Android/iOS shell there is no Node.js server, so the same
+        // validation + built-in mock provider run locally (still synthetic).
+        await waitDemoDelay(controller.signal);
+        const localResult = runLocalDemoLookup(targetTool, rawQuery);
+        payload = localResult;
+        responseOk = localResult.success === true;
+      } else {
+        const response = await fetch("/api/lookup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tool: targetTool, q: rawQuery }),
+          signal: controller.signal,
+          cache: "no-store",
+        });
+
+        responseOk = response.ok;
+        httpStatus = response.status;
+
+        // Parse the body as text first so non-JSON responses are handled cleanly.
+        try {
+          const text = await response.text();
+          payload = text.length > 0 ? (JSON.parse(text) as unknown) : null;
+        } catch {
+          nonJsonBody = true;
+        }
       }
 
       // Ignore stale responses.
@@ -172,10 +188,12 @@ export default function LookupApp() {
         return;
       }
 
-      if (!response.ok) {
+      if (!responseOk) {
         const message = isErrorResponsePayload(payload)
           ? payload.error.message
-          : `The demo API responded with HTTP ${response.status}. Please try again.`;
+          : httpStatus !== null
+            ? `The demo API responded with HTTP ${httpStatus}. Please try again.`
+            : "The demo API responded with an error. Please try again.";
         setStatus("error");
         setApiError(message);
         return;

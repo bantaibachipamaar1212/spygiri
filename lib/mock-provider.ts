@@ -1,11 +1,12 @@
 import type {
+  LookupApiResponse,
   LookupMetadata,
   LookupSuccessResponse,
   LookupTool,
   NumberSampleProfile,
   UpiSampleProfile,
 } from "./types";
-import { maskIdentifier } from "./validation";
+import { maskIdentifier, validateLookupInput } from "./validation";
 
 /**
  * Built-in synthetic mock provider.
@@ -115,4 +116,23 @@ export async function runMockLookup(
 ): Promise<LookupSuccessResponse> {
   await sleep(demoProcessingDelayMs());
   return getMockLookupResponse(tool, normalizedQuery);
+}
+
+/**
+ * Local entry point used by the Capacitor Android/iOS shell (lib/demo-client.ts).
+ * The mobile WebView has no Node.js server, so the same validation + mock
+ * provider run locally. Still 100% synthetic and masked — no network I/O.
+ */
+export function runLocalDemoLookup(tool: LookupTool, rawQuery: string): LookupApiResponse {
+  const validation = validateLookupInput(tool, rawQuery);
+
+  if (!validation.ok) {
+    return {
+      success: false,
+      demo: true,
+      error: { code: validation.code, message: validation.message },
+    };
+  }
+
+  return getMockLookupResponse(validation.tool, validation.query);
 }
