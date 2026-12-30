@@ -1,0 +1,12 @@
+{
+  "appId": "com.lookupdemo.lab",
+  "appName": "Lookup Lab",
+  "webDir": "out",
+  "backgroundColor": "#070b16",
+  "android": {
+    "backgroundColor": "#070b16"
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}
